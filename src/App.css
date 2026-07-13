@@ -1,0 +1,375 @@
+import { useEffect, useState } from 'react'
+import './App.css'
+
+type Pet = 'bee' | 'ladybug' | 'butterfly' | 'firefly'
+
+type GameState = {
+  points: number
+  xp: number
+  essence: number
+  stage: number
+  flowerProgress: number
+  gardenLevel: number
+  gardenXp: number
+  focusToday: number
+  remaining: number
+  running: boolean
+  pets: Pet[]
+}
+
+const SESSION = 60 * 60
+const STORAGE_KEY = 'bloom-timer-v1'
+
+const initialState: GameState = {
+  points: 500,
+  xp: 0,
+  essence: 0,
+  stage: 1,
+  flowerProgress: 0,
+  gardenLevel: 1,
+  gardenXp: 0,
+  focusToday: 0,
+  remaining: SESSION,
+  running: false,
+  pets: ['ladybug', 'firefly'],
+}
+
+const petOptions: { id: Pet; icon: string; bonus: string }[] = [
+  { id: 'bee', icon: '🐝', bonus: '+5% Essence' },
+  { id: 'ladybug', icon: '🐞', bonus: '+5% Growth' },
+  { id: 'butterfly', icon: '🦋', bonus: '+5% XP' },
+  { id: 'firefly', icon: '✨', bonus: '+5% Points' },
+]
+
+function loadState(): GameState {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+
+    return saved
+      ? { ...initialState, ...JSON.parse(saved), running: false }
+      : initialState
+  } catch {
+    return initialState
+  }
+}
+
+function formatTime(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+
+  return `${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
+}
+
+function App() {
+  const [game, setGame] = useState<GameState>(loadState)
+  const [reward, setReward] = useState('')
+
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...game, running: false }),
+    )
+  }, [game])
+
+  useEffect(() => {
+    if (!game.running) return
+
+    const interval = window.setInterval(() => {
+      setGame((current) => {
+        if (current.remaining > 1) {
+          return { ...current, remaining: current.remaining - 1 }
+        }
+
+        const points = Math.round(
+          600 * (current.pets.includes('firefly') ? 1.05 : 1),
+        )
+        const xp = Math.round(
+          60 * (current.pets.includes('butterfly') ? 1.05 : 1),
+        )
+        const essence = Math.round(
+          24 * (current.pets.includes('bee') ? 1.05 : 1),
+        )
+        const growth =
+          12 * (current.pets.includes('ladybug') ? 1.05 : 1)
+
+        let flowerProgress = current.flowerProgress + growth
+        let stage = current.stage
+
+        if (flowerProgress >= 100 && stage < 24) {
+          flowerProgress -= 100
+          stage += 1
+        }
+
+        let gardenXp = current.gardenXp + 30
+        let gardenLevel = current.gardenLevel
+
+        if (gardenXp >= 100) {
+          gardenXp -= 100
+          gardenLevel += 1
+        }
+
+        setReward(`+${points} bodů · +${xp} XP · +${essence} esence`)
+
+        return {
+          ...current,
+          points: current.points + points,
+          xp: current.xp + xp,
+          essence: current.essence + essence,
+          stage,
+          flowerProgress,
+          gardenXp,
+          gardenLevel,
+          focusToday: current.focusToday + 60,
+          remaining: SESSION,
+          running: false,
+        }
+      })
+    }, 1000)
+
+    return () => window.clearInterval(interval)
+  }, [game.running])
+
+  useEffect(() => {
+    if (!reward) return
+
+    const timeout = window.setTimeout(() => setReward(''), 3500)
+    return () => window.clearTimeout(timeout)
+  }, [reward])
+
+  function togglePet(pet: Pet) {
+    setGame((current) => {
+      if (current.pets.includes(pet)) {
+        return {
+          ...current,
+          pets: current.pets.filter((item) => item !== pet),
+        }
+      }
+
+      const pets =
+        current.pets.length >= 2
+          ? [...current.pets.slice(1), pet]
+          : [...current.pets, pet]
+
+      return { ...current, pets }
+    })
+  }
+
+  function growFlower() {
+    if (game.points < 250) return
+
+    setGame((current) => {
+      let progress = current.flowerProgress + 25
+      let stage = current.stage
+
+      if (progress >= 100 && stage < 24) {
+        progress -= 100
+        stage += 1
+      }
+
+      return {
+        ...current,
+        points: current.points - 250,
+        flowerProgress: progress,
+        stage,
+      }
+    })
+
+    setReward('Růst květiny +25 %')
+  }
+
+  const timerProgress = (1 - game.remaining / SESSION) * 100
+  const questCompleted = game.focusToday >= 60
+
+  return (
+    <main className="app">
+      <div className="world">
+        <div className="sun" />
+        <div className="mountains" />
+        <div className="lake" />
+        <div className="mist" />
+        <div className="pollen" />
+        <div className="vignette" />
+      </div>
+
+      <aside className="panel left-panel">
+        <h1>
+          Bloom
+          <br />
+          Timer
+          <small>Focus Garden</small>
+        </h1>
+
+        <nav>
+          <button className="active">🌿 Focus</button>
+          <button>🏡 Garden</button>
+          <button>☑ Quests</button>
+          <button>🏆 Leaderboard</button>
+          <button>▧ Gallery</button>
+          <button>⚙ Settings</button>
+        </nav>
+
+        <section className="profile">
+          <strong>Gardener</strong>
+          <small>Garden level {game.gardenLevel}</small>
+
+          <div className="progress">
+            <i style={{ width: `${game.gardenXp}%` }} />
+          </div>
+
+          <small>{Math.round(game.gardenXp)} / 100 Garden XP</small>
+        </section>
+      </aside>
+
+      <section className="panel pets">
+        {petOptions.map((pet) => (
+          <button
+            key={pet.id}
+            className={game.pets.includes(pet.id) ? 'active' : ''}
+            onClick={() => togglePet(pet.id)}
+            title={pet.bonus}
+          >
+            {pet.icon}
+          </button>
+        ))}
+      </section>
+
+      <section className="flower-zone">
+        <div className="aura" />
+
+        <div className="sunflower">
+          <div className="bloom main-bloom">
+            <div className="center" />
+          </div>
+
+          <div className="bloom side-bloom left-bloom">
+            <div className="center" />
+          </div>
+
+          <div className="bloom side-bloom right-bloom">
+            <div className="center" />
+          </div>
+
+          <div className="stem" />
+          <div className="leaf leaf-one" />
+          <div className="leaf leaf-two" />
+          <div className="leaf leaf-three" />
+          <div className="pot" />
+        </div>
+      </section>
+
+      <aside className="panel right-panel">
+        <section className="card">
+          <h2>Focus Session</h2>
+
+          <div
+            className="timer"
+            style={
+              {
+                '--timer-progress': `${timerProgress}%`,
+              } as React.CSSProperties
+            }
+          >
+            <div>
+              <strong>{formatTime(game.remaining)}</strong>
+              <small>60 minut</small>
+            </div>
+          </div>
+
+          <button
+            className="primary"
+            onClick={() =>
+              setGame((current) => ({
+                ...current,
+                running: !current.running,
+              }))
+            }
+          >
+            {game.running ? 'Pause Focus' : 'Start Focus'}
+          </button>
+        </section>
+
+        <section className="card">
+          <h2>My Garden</h2>
+
+          <div className="stats">
+            <div>
+              <strong>{Math.round(game.flowerProgress)} %</strong>
+              <small>Flower</small>
+            </div>
+
+            <div>
+              <strong>{game.stage}</strong>
+              <small>Stage</small>
+            </div>
+
+            <div>
+              <strong>{game.focusToday} m</strong>
+              <small>Today</small>
+            </div>
+
+            <div>
+              <strong>{game.pets.length}/2</strong>
+              <small>Pets</small>
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>Daily Quest</h2>
+
+          <div className={`quest ${questCompleted ? 'completed' : ''}`}>
+            <span>{questCompleted ? '✓' : '○'}</span>
+
+            <div>
+              <strong>Complete one 60 min focus</strong>
+              <small>{Math.min(game.focusToday, 60)} / 60 min</small>
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>Economy</h2>
+
+          <div className="economy">
+            <span>
+              <strong>{game.points}</strong>
+              <small>Points</small>
+            </span>
+
+            <span>
+              <strong>{game.xp}</strong>
+              <small>XP</small>
+            </span>
+
+            <span>
+              <strong>{game.essence}</strong>
+              <small>Essence</small>
+            </span>
+          </div>
+        </section>
+
+        <section className="card grow-card">
+          <h2>Sunflower Care</h2>
+
+          <small>Stage {game.stage} of 24</small>
+
+          <div className="progress">
+            <i style={{ width: `${game.flowerProgress}%` }} />
+          </div>
+
+          <button
+            className="grow"
+            onClick={growFlower}
+            disabled={game.points < 250}
+          >
+            🌱 Grow · 250 points
+          </button>
+        </section>
+      </aside>
+
+      {reward && <div className="reward">{reward}</div>}
+    </main>
+  )
+}
+
+export default App
